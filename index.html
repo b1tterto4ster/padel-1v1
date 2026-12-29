@@ -178,7 +178,7 @@
                 <label for="points-win-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                   Pts por victoria
                 </label>
-                <input id="points-win-input" type="number" inputmode="numeric" pattern="[0-9]*" min="1" max="10" value="3" class="w-full min-h-[42px] text-center rounded-md bg-slate-950 border border-slate-700 px-3 text-base font-bold text-white outline-none focus:ring-1 focus:ring-lime-400" />
+                <input id="points-win-input" type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="10" value="3" class="w-full min-h-[42px] text-center rounded-md bg-slate-950 border border-slate-700 px-3 text-base font-bold text-white outline-none focus:ring-1 focus:ring-lime-400" />
               </div>
               <div>
                 <label for="points-loss-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
@@ -380,11 +380,16 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div id="semi-1-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5"></div>
-          <div id="semi-2-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5"></div>
+          <div id="semi-1-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5 min-w-0"></div>
+          <div id="semi-2-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5 min-w-0"></div>
         </div>
 
-        <div id="final-card" class="rounded-lg border border-lime-400/35 bg-slate-950/70 p-3.5 sm:p-4 space-y-3.5"></div>
+        <div id="final-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5 min-w-0"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div id="third-place-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5 min-w-0"></div>
+          <div id="fifth-place-card" class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 sm:p-4 space-y-3.5 min-w-0"></div>
+        </div>
       </div>
     </section>
   </main>
@@ -534,6 +539,8 @@
           semi1: createSeriesState('Semifinal 1 (1.º Gr. A vs 2.º Gr. B)', 3),
           semi2: createSeriesState('Semifinal 2 (1.º Gr. B vs 2.º Gr. A)', 3),
           final: createSeriesState('Gran Final', 3),
+          thirdPlace: createSeriesState('3.º y 4.º Puesto', 3),
+          fifthPlace: createSeriesState('5.º y 6.º Puesto (3.º Gr. A vs 3.º Gr. B)', 3),
         },
       };
     }
@@ -710,6 +717,8 @@
             semi1: { ...base.knockout.semi1, ...(parsed.knockout?.semi1 || {}) },
             semi2: { ...base.knockout.semi2, ...(parsed.knockout?.semi2 || {}) },
             final: { ...createSeriesState('Gran Final', validFinalBestOf), ...(parsed.knockout?.final || {}) },
+            thirdPlace: { ...base.knockout.thirdPlace, ...(parsed.knockout?.thirdPlace || {}) },
+            fifthPlace: { ...base.knockout.fifthPlace, ...(parsed.knockout?.fifthPlace || {}) },
           },
         };
         syncKnockoutPlayersFromStandings();
@@ -839,6 +848,12 @@
       }
     }
 
+    function getSeriesLoser(series) {
+      const winnerId = getSeriesWinner(series);
+      if (!winnerId || !series.player1Id || !series.player2Id) return null;
+      return winnerId === series.player1Id ? series.player2Id : series.player1Id;
+    }
+
     function syncKnockoutPlayersFromStandings() {
       const standA = computeGroupStandings('A');
       const standB = computeGroupStandings('B');
@@ -849,6 +864,12 @@
       const w1 = getSeriesWinner(state.knockout.semi1);
       const w2 = getSeriesWinner(state.knockout.semi2);
       resetSeriesIfPlayersChanged(state.knockout.final, w1, w2);
+
+      const l1 = getSeriesLoser(state.knockout.semi1);
+      const l2 = getSeriesLoser(state.knockout.semi2);
+      resetSeriesIfPlayersChanged(state.knockout.thirdPlace, l1, l2);
+
+      resetSeriesIfPlayersChanged(state.knockout.fifthPlace, standA[2]?.playerId || null, standB[2]?.playerId || null);
     }
 
     function setFinalBestOf(bestOf) {
@@ -857,6 +878,8 @@
       const next = createSeriesState('Gran Final', bestOf);
       next.player1Id = prev.player1Id;
       next.player2Id = prev.player2Id;
+      next.sideChooserId = prev.sideChooserId;
+      next.firstDiagonal = prev.firstDiagonal;
       state.knockout.final = next;
       saveState(true);
       renderSetupSection();
@@ -1475,6 +1498,8 @@
       renderSeriesCard('semi1', document.getElementById('semi-1-card'), false);
       renderSeriesCard('semi2', document.getElementById('semi-2-card'), false);
       renderSeriesCard('final', document.getElementById('final-card'), true);
+      renderSeriesCard('thirdPlace', document.getElementById('third-place-card'), false);
+      renderSeriesCard('fifthPlace', document.getElementById('fifth-place-card'), false);
 
       updateChampionBanner();
     }
@@ -1508,34 +1533,31 @@
       const getMatchDiagonal = (idx) => (idx % 2 === 0 ? firstDiag : otherDiag);
 
       const chooserName = series.sideChooserId ? getPlayerName(series.sideChooserId) : null;
-      const sideDrawHtml = ready ? `
-        <div class="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
+      const sideDrawHtml = `
+        <div class="rounded-md border border-slate-800 bg-slate-900/50 p-2.5 space-y-2 ${!ready ? 'opacity-50' : ''}">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-semibold text-slate-300">
-              ${chooserName
+              ${!ready
+                ? 'Esperando jugadores para sortear lado'
+                : chooserName
                 ? `Sorteo: <strong class="text-lime-300">${escapeHtml(chooserName)}</strong> elige lado inicial`
                 : 'Sortea quién elige el lado para empezar'}
             </span>
-            <button type="button" data-draw-side="${seriesKey}" class="btn-draw-side px-2.5 py-1 rounded-sm bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-white transition cursor-pointer">
-              ${chooserName ? 'Volver a sortear' : 'Sortear elección'}
+            <button type="button" data-draw-side="${seriesKey}" ${!ready ? 'disabled' : ''} class="btn-draw-side px-2.5 py-1 rounded-sm bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-bold text-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+        <div class="flex flex-wrap items-center gap-2 ${!chooserName ? 'opacity-45 pointer-events-none' : ''}">
+            <span class="text-[10px] font-bold uppercase text-slate-400">Empieza en:</span>
+            <button type="button" data-pick-diag="${seriesKey}" data-diag="${DIAGONALS.REVES}" ${!chooserName ? 'disabled' : ''} class="btn-pick-diag px-2.5 py-1 rounded-sm text-[11px] font-bold border transition cursor-pointer ${firstDiag === DIAGONALS.REVES ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'}">
+              Revés
             </button>
+            <button type="button" data-pick-diag="${seriesKey}" data-diag="${DIAGONALS.DRIVE}" ${!chooserName ? 'disabled' : ''} class="btn-pick-diag px-2.5 py-1 rounded-sm text-[11px] font-bold border transition cursor-pointer ${firstDiag === DIAGONALS.DRIVE ? 'bg-lime-400 text-slate-950 border-lime-300' : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'}">
+              Drive
+            </button>
+            <span class="text-[10px] text-slate-400 ml-auto">
+              1.º ${firstDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'} · 2.º ${otherDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'} · ${series.bestOf}.º ${firstDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'}
+            </span>
           </div>
-          ${chooserName ? `
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-[10px] font-bold uppercase text-slate-400">Empieza en:</span>
-              <button type="button" data-pick-diag="${seriesKey}" data-diag="${DIAGONALS.REVES}" class="btn-pick-diag px-2.5 py-1 rounded-sm text-[11px] font-bold border transition cursor-pointer ${firstDiag === DIAGONALS.REVES ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'}">
-                Revés
-              </button>
-              <button type="button" data-pick-diag="${seriesKey}" data-diag="${DIAGONALS.DRIVE}" class="btn-pick-diag px-2.5 py-1 rounded-sm text-[11px] font-bold border transition cursor-pointer ${firstDiag === DIAGONALS.DRIVE ? 'bg-lime-400 text-slate-950 border-lime-300' : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'}">
-                Drive
-              </button>
-              <span class="text-[10px] text-slate-400 ml-auto">
-                1.º ${firstDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'} · 2.º ${otherDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'} · ${series.bestOf}.º ${firstDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'}
-              </span>
-            </div>
-          ` : ''}
         </div>
-      ` : '';
+      `;
 
       const miniHtml = series.miniMatches
         .map((mm, idx) => {
@@ -1604,7 +1626,7 @@
             <span class="text-[10px] font-bold uppercase tracking-wider ${isFinal ? 'text-lime-300' : 'text-sky-300'}">
               Al mejor de ${series.bestOf} · Gana con ${series.winsNeeded}
             </span>
-            <h3 class="${isFinal ? 'text-base sm:text-lg' : 'text-sm sm:text-base'} font-bold text-white">${escapeHtml(series.title)}</h3>
+            <h3 class="text-sm sm:text-base font-bold text-white">${escapeHtml(series.title)}</h3>
           </div>
           <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 text-lime-300 px-3 py-1 rounded-md text-sm font-black tabular-nums">
             <span class="s-w1">${wins1}</span>
@@ -1616,12 +1638,12 @@
         ${sideDrawHtml}
 
         ${seriesWinner ? `
-          <div class="rounded-md bg-lime-400/10 border border-lime-400/35 px-3 py-2 text-xs font-bold text-lime-200">
-            Ganador de la eliminatoria: <span class="text-white">${escapeHtml(getPlayerName(seriesWinner))}</span> (${wins1}-${wins2}). No hace falta jugar más partidos.
+          <div class="rounded-md bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-bold text-lime-300">
+            Ganador de la eliminatoria: <span class="text-white">${escapeHtml(getPlayerName(seriesWinner))}</span> (${wins1}-${wins2}).
           </div>
         ` : isDecisive ? `
-          <div class="rounded-md bg-amber-400/10 border border-amber-400/35 px-3 py-2 text-xs font-bold text-amber-200">
-            ¡Empate ${wins1}-${wins2}! Se juega el partido decisivo (${firstDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'}).
+          <div class="rounded-md bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-bold text-amber-300">
+            Empate ${wins1}-${wins2} · Partido decisivo (${firstDiag === DIAGONALS.REVES ? 'Revés' : 'Drive'}).
           </div>
         ` : ''}
 
@@ -1688,10 +1710,11 @@
           if (sw1) sw1.textContent = sc.wins1;
           if (sw2) sw2.textContent = sc.wins2;
 
-          if (sKey !== 'final') {
+          if (sKey !== 'final' && sKey !== 'thirdPlace' && sKey !== 'fifthPlace') {
             syncKnockoutPlayersFromStandings();
             if (sKey === 'semi1' || sKey === 'semi2') {
               renderSeriesCard('final', document.getElementById('final-card'), true);
+              renderSeriesCard('thirdPlace', document.getElementById('third-place-card'), false);
             }
           }
           updateChampionBanner();
@@ -1738,7 +1761,7 @@
       const handleFormatChange = (newFormat) => {
         state.matchFormat = newFormat;
         // Revalidar ganadores de la Fase Final con el nuevo formato
-        ['semi1', 'semi2', 'final'].forEach((sKey) => {
+        ['semi1', 'semi2', 'final', 'thirdPlace', 'fifthPlace'].forEach((sKey) => {
           const sObj = state.knockout[sKey];
           if (!sObj) return;
           sObj.miniMatches.forEach((mm) => {
